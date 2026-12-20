@@ -5,9 +5,11 @@ import Database from 'better-sqlite3';
 import Anthropic from '@anthropic-ai/sdk';
 import crypto from 'node:crypto';
 
-const { ANTHROPIC_API_KEY, GEMINI_API_KEY, GEMINI_MODEL = 'gemini-2.5-flash', JWT_SECRET, ADMIN_USER, SIGNUPS = 'on', DEFAULT_COUNTRY_CODE = '961', PORT = 3000, DB_PATH = './data.db', MODEL = 'claude-sonnet-5-5' } = process.env;
+const { ANTHROPIC_API_KEY, GEMINI_API_KEY: RAW_GEMINI_KEY, GEMINI_MODEL = 'gemini-2.5-flash', JWT_SECRET, ADMIN_USER, SIGNUPS = 'on', DEFAULT_COUNTRY_CODE = '961', PORT = 3000, DB_PATH = './data.db', MODEL = 'claude-sonnet-5-5' } = process.env;
+const GEMINI_API_KEY = String(RAW_GEMINI_KEY || '').replace(/["'\s]/g, '');
 if ((!ANTHROPIC_API_KEY && !GEMINI_API_KEY) || !JWT_SECRET) { console.error('Set JWT_SECRET and either GEMINI_API_KEY (free) or ANTHROPIC_API_KEY.'); process.exit(1); }
 
+console.log(GEMINI_API_KEY ? `AI provider: Gemini (${GEMINI_MODEL}), key length ${GEMINI_API_KEY.length}` : 'AI provider: Claude');
 const ai = ANTHROPIC_API_KEY ? new Anthropic({ apiKey: ANTHROPIC_API_KEY }) : null;
 const db = new Database(DB_PATH);
 db.exec(`
@@ -188,7 +190,7 @@ app.post('/api/chat', auth, async (req, res) => {
         })
       });
       const gj = await gr.json();
-      if (!gr.ok) throw new Error(gj.error?.message || 'Gemini error');
+      if (!gr.ok) throw new Error(`Gemini (${gr.status}): ` + (gj.error?.message || 'error'));
       raw = (gj.candidates?.[0]?.content?.parts || []).map(p => p.text || '').join('');
     } else {
       const r = await ai.messages.create({
@@ -219,7 +221,7 @@ app.post('/api/chat', auth, async (req, res) => {
     const sources = (Array.isArray(out.sources) ? out.sources : []).filter(x => /^https?:\/\//.test(x?.url)).slice(0, 5).map(x => ({ title: s(x.title, 80), url: x.url }));
     res.json({ reply: String(out.reply || 'Done.'), sources, done, calls, links, used: me.used + 1, limit: me.limits.chats });
   } catch (e) {
-    console.error(e); res.status(500).json({ error: 'Core could not answer. Try again in a moment.' });
+    console.error(e); res.status(500).json({ error: me.admin ? 'Core could not answer: ' + String(e.message).slice(0, 200) : 'Core could not answer. Try again in a moment.' });
   }
 });
 
